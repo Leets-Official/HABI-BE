@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: habi
       POSTGRES_PASSWORD: habi
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - habi-db:/var/lib/postgresql/data
       - ./db/HABI_ERD_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
