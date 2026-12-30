@@ -1,6 +1,6 @@
 -- HABI ERD v4 (2026-12-27) PostgreSQL 16 회의용 초안
 -- nickname 최대 8자(FN-IN-03). purchase_order.status는 STEP 11 05절 기준(PENDING 등 이름은 제안값). 방문자·동의·비용 기록 추가
--- DB로 막을 수 없는 규칙은 HABI_ERD_draft.md의 '구현할 때 지킬 것' 참고
+-- DB로 막을 수 없는 규칙은 노션 'ERD > 기능 명세 기준 · 설계 판단은 확인 필요'의 '개발에서 챙길 것' 참고
 
 CREATE TABLE member (
   id                         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
