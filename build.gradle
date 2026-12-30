@@ -33,6 +33,7 @@ dependencies {
 
 	// 인증/인가
 	implementation 'org.springframework.boot:spring-boot-starter-security'
+	testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
 
 	// 로컬 개발용 Docker Compose 자동 실행
 	developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
