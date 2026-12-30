@@ -31,9 +31,11 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	testAnnotationProcessor 'org.projectlombok:lombok'
 
-	//인증/인가
+	// 인증/인가
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 
+	// 로컬 개발용 Docker Compose 자동 실행
+	developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
 }
 
 tasks.named('test') {
