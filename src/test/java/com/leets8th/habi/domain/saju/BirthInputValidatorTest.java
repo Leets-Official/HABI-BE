@@ -62,13 +62,17 @@ class BirthInputValidatorTest {
             "LUNAR, 1949-11-12, false, OUT_OF_RANGE",
             "LUNAR, 2026-11-19, false, OUT_OF_RANGE",
             "LUNAR, 1800-01-01, false, OUT_OF_RANGE",
+            "LUNAR, 2200-01-01, false, OUT_OF_RANGE",
             "LUNAR, 2023-01-30, false, INVALID_DATE",
             "LUNAR, 2023-02-30, true,  INVALID_DATE",
             "LUNAR, 2023-13-01, false, INVALID_DATE",
+            "LUNAR, 2023-13-01, true,  INVALID_DATE",
+            "LUNAR, 2023-1-1,   false, INVALID_DATE",
             "LUNAR, 2023-03-01, true,  INVALID_LEAP_MONTH",
             "SOLAR, 2000-1-1,   false, INVALID_DATE",
             "SOLAR, 20000101,   false, INVALID_DATE",
-            "SOLAR, ,           false, INVALID_DATE"
+            "SOLAR, ,           false, INVALID_DATE",
+            ",      2000-01-01, false, INVALID_INPUT"
     })
     void 잘못된_날짜를_거절한다(CalendarType calendarType, String date, boolean leapMonth, ErrorStatus expected) {
         assertRejected(calendarType, date, leapMonth, "12:00", TODAY, expected);
@@ -93,6 +97,12 @@ class BirthInputValidatorTest {
     void 올바른_시간은_통과한다(String time) {
         assertThat(validator.validate(CalendarType.SOLAR, "2000-06-15", false, time, TODAY).time())
                 .isEqualTo(time);
+    }
+
+    // 빈 글자는 시간 모름(null)이 아니라 잘못된 시간
+    @Test
+    void 빈_시간을_거절한다() {
+        assertRejected(CalendarType.SOLAR, "2000-06-15", false, "", TODAY, ErrorStatus.INVALID_TIME);
     }
 
     private void assertRejected(CalendarType calendarType, String date, boolean leapMonth,

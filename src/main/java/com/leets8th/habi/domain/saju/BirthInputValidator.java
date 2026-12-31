@@ -22,6 +22,11 @@ public class BirthInputValidator {
     // date: yyyy-MM-dd, time: HH:mm (모르면 null), today: 한국 기준 오늘
     public BirthDateTime validate(CalendarType calendarType, String date, boolean leapMonth,
                                   String time, LocalDate today) {
+        // 비어 있는데 양력으로 계산하면 틀린 사주가 나오므로 거절
+        if (calendarType == null) {
+            throw new GeneralException(ErrorStatus.INVALID_INPUT);
+        }
+
         LocalDate solarDate = calendarType == CalendarType.LUNAR
                 ? parseLunarDate(date, leapMonth, today)
                 : parseSolarDate(date);
