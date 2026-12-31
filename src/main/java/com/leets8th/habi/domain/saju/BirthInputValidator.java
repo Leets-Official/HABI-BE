@@ -26,6 +26,9 @@ public class BirthInputValidator {
         if (calendarType == null) {
             throw new GeneralException(ErrorStatus.INVALID_INPUT);
         }
+        if (calendarType == CalendarType.SOLAR && leapMonth) {
+            throw new GeneralException(ErrorStatus.INVALID_LEAP_MONTH);
+        }
 
         LocalDate solarDate = calendarType == CalendarType.LUNAR
                 ? parseLunarDate(date, leapMonth, today)

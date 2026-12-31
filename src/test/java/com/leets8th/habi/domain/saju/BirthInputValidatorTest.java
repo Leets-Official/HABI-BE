@@ -72,7 +72,8 @@ class BirthInputValidatorTest {
             "SOLAR, 2000-1-1,   false, INVALID_DATE",
             "SOLAR, 20000101,   false, INVALID_DATE",
             "SOLAR, ,           false, INVALID_DATE",
-            ",      2000-01-01, false, INVALID_INPUT"
+            ",      2000-01-01, false, INVALID_INPUT",
+            "SOLAR, 2000-01-01, true,  INVALID_LEAP_MONTH"
     })
     void 잘못된_날짜를_거절한다(CalendarType calendarType, String date, boolean leapMonth, ErrorStatus expected) {
         assertRejected(calendarType, date, leapMonth, "12:00", TODAY, expected);
