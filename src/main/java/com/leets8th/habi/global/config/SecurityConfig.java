@@ -26,6 +26,9 @@ public class SecurityConfig {
             "/swagger-ui/**",
             "/v3/api-docs/**",
             "/api/auth/**",
+            "/api/config",
+            "/api/products",
+            "/api/products/*/state",
             "/api/dev/**" // 개발용 로그인. local 프로필이 아니면 컨트롤러가 없어 404
     };
 
