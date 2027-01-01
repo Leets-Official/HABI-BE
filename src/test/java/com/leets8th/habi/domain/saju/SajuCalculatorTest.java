@@ -18,21 +18,9 @@ import org.junit.jupiter.params.provider.CsvFileSource;
 // 사주 전체를 PM 정답 데이터와 비교
 class SajuCalculatorTest {
 
-    // 참고 자료와 월주가 다른 12건 (사례 번호, 우리 월주)
-    // 라이브러리의 절기 시각이 참고 자료보다 5~9초 일러서, 그 1분 동안만 다음 달로 계산됨
-    private static final Map<String, String> KNOWN_MONTH_DIFFERENCES = Map.ofEntries(
-            Map.entry("TERM-MIN-010-2", "무술"),
-            Map.entry("TERM-MIN-012-2", "경자"),
-            Map.entry("TERM-MIN-013-2", "신축"),
-            Map.entry("TERM-MIN-019-2", "정미"),
-            Map.entry("TERM-MIN-028-2", "병진"),
-            Map.entry("TERM-MIN-041-2", "기사"),
-            Map.entry("TERM-MIN-043-2", "신미"),
-            Map.entry("TERM-MIN-047-2", "을해"),
-            Map.entry("TERM-MIN-048-2", "병자"),
-            Map.entry("TERM-MIN-059-2", "정해"),
-            Map.entry("TERM-MIN-064-2", "임진"),
-            Map.entry("TERM-MIN-071-2", "기해"));
+    // 참고 자료와 월주가 다른 1건 (사례 번호, 우리 월주)
+    // 2026년 경칩이 참고 자료는 22:58:59.90, 우리는 22:59:00.06이라 22:59 출생만 이전 달로 계산됨
+    private static final Map<String, String> KNOWN_MONTH_DIFFERENCES = Map.of("TERM-MIN-063-3", "경인");
 
     private final SajuCalculator calculator = new SajuCalculator(
             new BirthInputValidator(new LunarDateConverter()),
@@ -72,7 +60,7 @@ class SajuCalculatorTest {
         assertThat(names(retry.full())).isEqualTo(parse(row.getString(14)));
     }
 
-    // 절기가 시작하는 분과 그 앞뒤 1분. 204건은 참고 자료와 같고 12건은 월주만 다름
+    // 절기가 시작하는 분과 그 앞뒤 1분. 215건은 참고 자료와 같고 1건은 월주만 다름
     @ParameterizedTest(name = "{0} {2} {3} {4} → {9}")
     @CsvFileSource(resources = "/saju/term_minute_reference_216.csv", numLinesToSkip = 1)
     void 절기_앞뒤_1분의_사주를_참고_자료와_비교한다(ArgumentsAccessor row) {
