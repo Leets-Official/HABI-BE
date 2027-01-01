@@ -53,6 +53,13 @@ class SecurityConfigTest {
         assertThat(status).isNotIn(401, 403);
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"/api/auth/kakao/start", "/api/dev/login"})
+    void 로그인_없이_쓰는_주소는_보안에_막히지_않는다(String url) throws Exception {
+        int status = mvc.perform(get(url)).andReturn().getResponse().getStatus();
+        assertThat(status).isNotIn(401, 403);
+    }
+
     @Test
     void 열어_두지_않은_주소는_로그인이_필요하다() throws Exception {
         mvc.perform(get("/api/members/me"))
