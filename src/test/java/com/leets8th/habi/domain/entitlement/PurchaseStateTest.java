@@ -220,6 +220,8 @@ class PurchaseStateTest {
     void 잘못된_요청은_거절한다() throws Exception {
         check("M03", null).andExpect(status().isBadRequest());
         check("M03", "19980304").andExpect(status().isBadRequest());
+        check("M03", "2001-02-29").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_DATE"));
+        check("M03", "1949-12-31").andExpect(jsonPath("$.code").value("OUT_OF_RANGE"));
         mvc.perform(post("/api/orders/check").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"productCode\":\"M01\"}")).andExpect(status().isUnauthorized());
     }
@@ -229,6 +231,8 @@ class PurchaseStateTest {
         String fingerprint = targetFingerprint.of(memberId, PARTNER);
         assertThat(fingerprint).hasSize(64).doesNotContain("1998").isEqualTo(targetFingerprint.of(memberId, PARTNER));
         assertThat(targetFingerprint.of(memberId + 1, PARTNER)).isNotEqualTo(fingerprint);
+        // 양력 1998-03-04 = 음력 1998-02-06
+        assertThat(targetFingerprint.of(memberId, new BirthInput("1998-02-06", "LUNAR", false))).isEqualTo(fingerprint);
     }
 
     @Test

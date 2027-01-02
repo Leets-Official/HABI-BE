@@ -1,7 +1,11 @@
 package com.leets8th.habi.domain.entitlement.service;
 
 import com.leets8th.habi.domain.entitlement.dto.request.OrderCheckRequest.BirthInput;
+import com.leets8th.habi.domain.saju.BirthInputValidator;
+import com.leets8th.habi.domain.saju.CalendarType;
 import com.leets8th.habi.global.security.DataEncryptor;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -10,11 +14,15 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class TargetFingerprint {
 
-    private final DataEncryptor dataEncryptor;
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
-    // TODO 만세력 변환이 들어오면 음력을 양력으로 바꾼 뒤 계산. 지금은 같은 사람을 양력과 음력으로 따로 넣으면 다르게 봄
+    private final DataEncryptor dataEncryptor;
+    private final BirthInputValidator birthInputValidator;
+
+    // 양력으로 바꾼 생일로 만들어, 같은 사람을 음력으로 넣어도 같은 값이 나옴. 잘못된 생일이면 예외
     public String of(Long memberId, BirthInput birth) {
-        return dataEncryptor.fingerprint(String.join("|",
-                memberId.toString(), birth.birthDate(), birth.calendarType(), String.valueOf(Boolean.TRUE.equals(birth.leapMonth()))));
+        LocalDate solarDate = birthInputValidator.validate(CalendarType.valueOf(birth.calendarType()),
+                birth.birthDate(), Boolean.TRUE.equals(birth.leapMonth()), null, LocalDate.now(SEOUL)).solarDate();
+        return dataEncryptor.fingerprint(memberId + "|" + solarDate);
     }
 }

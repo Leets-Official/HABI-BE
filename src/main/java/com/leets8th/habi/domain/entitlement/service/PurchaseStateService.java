@@ -58,6 +58,9 @@ public class PurchaseStateService {
     // 화면이 부르는 확인. 그 사이 상태가 바뀔 수 있으므로 주문을 만들 때 서버가 다시 확인해야 함
     public OrderCheckResponse check(Long memberId, OrderCheckRequest request) {
         ProductCode productCode = request.productCode();
+        // 산 적이 없어도 상대 생일은 항상 검사 (FN-IN-08)
+        String partnerFingerprint = productCode.isOncePerMember()
+                ? null : targetFingerprint.of(memberId, request.partner());
         List<PurchaseSnapshot> active = purchaseSnapshotRepository.findByMemberId(memberId).stream()
                 .filter(snapshot -> snapshot.productCode() == productCode && snapshot.displayState().isActive())
                 .toList();
@@ -70,8 +73,8 @@ public class PurchaseStateService {
         }
 
         Optional<PurchaseSnapshot> same = active.stream()
-                .filter(snapshot -> productCode.isOncePerMember() || targetFingerprint
-                        .of(memberId, request.partner()).equals(snapshot.targetFingerprint()))
+                .filter(snapshot -> productCode.isOncePerMember()
+                        || partnerFingerprint.equals(snapshot.targetFingerprint()))
                 .findFirst();
         if (same.isPresent()) {
             return OrderCheckResponse.of(resultOfSame(productCode, same.get()), same.get());
