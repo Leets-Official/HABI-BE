@@ -11,21 +11,23 @@ import com.leets8th.habi.domain.report.entity.GenerationChunk;
 import com.leets8th.habi.domain.report.entity.GenerationJob;
 import com.leets8th.habi.domain.report.enums.ChunkStatus;
 import com.leets8th.habi.domain.report.enums.JobStatus;
+import com.leets8th.habi.domain.report.enums.ReportPlan;
 import com.leets8th.habi.domain.report.repository.GenerationChunkRepository;
 import com.leets8th.habi.domain.report.repository.GenerationJobRepository;
 import com.leets8th.habi.domain.report.repository.ReportRepository;
 import com.leets8th.habi.domain.report.service.GenerationStore;
 import com.leets8th.habi.domain.report.service.ReportGenerationService;
 import com.leets8th.habi.domain.report.service.ReportGenerator;
+import com.leets8th.habi.domain.report.validation.ChunkValidator;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.BiFunction;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +51,8 @@ class ReportGenerationFlowTest {
     private GenerationStore generationStore;
     @Autowired
     private FakeLlmClient fakeLlmClient;
+    @Autowired
+    private ChunkValidator chunkValidator;
     @Autowired
     private GenerationJobRepository jobRepository;
     @Autowired
@@ -151,28 +155,93 @@ class ReportGenerationFlowTest {
         // 1번 묶음까지 저장하고 서버가 꺼진 상황
         LlmRequest firstRequest = generationStore.start(jobId).requests().getFirst();
         generationStore.completeChunk(jobId, 1, fakeLlmClient.generate(firstRequest));
-        StubLlmClient llmClient = new StubLlmClient(Set.of());
+        StubLlmClient llmClient = new StubLlmClient((seq, call) -> null);
 
-        new ReportGenerator(generationStore, llmClient).run(jobId);
+        run(jobId, llmClient);
 
-        assertThat(llmClient.calledSeqs).containsExactly(2);
+        assertThat(llmClient.requests).extracting(LlmRequest::seq).containsExactly(2);
         assertThat(findJob(jobId).getStatus()).isEqualTo(JobStatus.SUCCEEDED);
         assertThat(reportRepository.findByOrderId(orderId)).isPresent();
     }
 
     @Test
-    void 한_묶음이_실패하면_리포트를_만들지_않고_성공한_묶음은_남긴다() {
+    void 계속_실패하는_묶음은_두_번까지만_다시_만들고_성공한_묶음은_남긴다() {
         Long orderId = createOrder("M02");
         Long jobId = request(orderId);
+        StubLlmClient llmClient = new StubLlmClient((seq, call) -> {
+            if (seq == 2) {
+                throw new IllegalStateException("생성 실패");
+            }
+            return null;
+        });
 
-        new ReportGenerator(generationStore, new StubLlmClient(Set.of(2))).run(jobId);
+        run(jobId, llmClient);
 
+        assertThat(llmClient.countCalls(2)).isEqualTo(3); // 처음 1번 + 재시도 2번
+        assertThat(llmClient.countCalls(1)).isEqualTo(1);
         assertThat(findJob(jobId).getStatus()).isEqualTo(JobStatus.FAILED);
         assertThat(findJob(jobId).getFinishedAt()).isNotNull();
         assertThat(reportRepository.findByOrderId(orderId)).isEmpty();
-        List<GenerationChunk> chunks = chunkRepository.findByIdJobIdOrderByIdSeq(jobId);
-        assertThat(chunks).extracting(GenerationChunk::getStatus)
+        assertThat(chunkRepository.findByIdJobIdOrderByIdSeq(jobId)).extracting(GenerationChunk::getStatus)
                 .containsExactly(ChunkStatus.SUCCEEDED, ChunkStatus.FAILED, ChunkStatus.SUCCEEDED);
+    }
+
+    @Test
+    void 검사에_걸린_묶음은_이유를_알려_주고_다시_만든다() {
+        Long orderId = createOrder("M01");
+        Long jobId = request(orderId);
+        StubLlmClient llmClient = new StubLlmClient((seq, call) -> seq == 2 && call == 1 ? "{}" : null);
+
+        run(jobId, llmClient);
+
+        assertThat(findJob(jobId).getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+        assertThat(llmClient.requests).filteredOn(request -> request.seq() == 2)
+                .extracting(LlmRequest::rewriteReason)
+                .containsExactly(null, "필수 장: C09 — 요청한 장만 순서대로 한 번씩 있어야 함");
+        assertThat(chunkRepository.findByIdJobIdOrderByIdSeq(jobId))
+                .extracting(chunk -> (int) chunk.getRetryCount()).containsExactly(0, 1);
+    }
+
+    @Test
+    void 금지_표현이_두_번_나오면_더_시도하지_않는다() {
+        Long orderId = createOrder("M01");
+        Long jobId = request(orderId);
+        StubLlmClient llmClient = new StubLlmClient((seq, call) -> seq == 1
+                ? fake(ReportPlan.M01, 1).replace("개발용으로 만든", "안 보면 후회할") : null);
+
+        run(jobId, llmClient);
+
+        assertThat(llmClient.countCalls(1)).isEqualTo(2);
+        assertThat(findJob(jobId).getStatus()).isEqualTo(JobStatus.FAILED);
+        assertThat(reportRepository.findByOrderId(orderId)).isEmpty();
+    }
+
+    @Test
+    void 합친_뒤_검사에_걸리면_그_묶음만_다시_만든다() {
+        Long orderId = createOrder("M01");
+        Long jobId = request(orderId);
+        // 두 묶음의 첫 문장을 같게 만들어 반복 검사에 걸리게 함
+        String repeated = "새로운 일을 시작할 때에는 먼저 주변을 찬찬히 살펴보고 나서 움직이는 편이에요.";
+        StubLlmClient llmClient = new StubLlmClient((seq, call) -> {
+            String content = fake(ReportPlan.M01, seq);
+            String marker = seq == 1 ? " C01 장의 1번째 가짜 문장이에요." : " C09 장의 1번째 가짜 문장이에요.";
+            return call == 1 ? content.replace(marker, " " + repeated) : null;
+        });
+
+        run(jobId, llmClient);
+
+        assertThat(findJob(jobId).getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+        assertThat(llmClient.countCalls(1)).isEqualTo(1);
+        assertThat(llmClient.countCalls(2)).isEqualTo(2);
+        assertThat(reportRepository.findByOrderId(orderId)).isPresent();
+    }
+
+    private void run(Long jobId, LlmClient llmClient) {
+        new ReportGenerator(generationStore, llmClient, chunkValidator).run(jobId);
+    }
+
+    private String fake(ReportPlan plan, int seq) {
+        return fakeLlmClient.generate(new LlmRequest(plan, seq, plan.chapterIds(seq), "{}", null)).content();
     }
 
     private Long request(Long orderId) {
@@ -203,28 +272,30 @@ class ReportGenerationFlowTest {
         return UUID.randomUUID().toString().substring(0, 30);
     }
 
-    // 정해 둔 묶음만 실패하고, 호출된 묶음을 기억하는 AI
+    // 묶음 번호와 그 묶음의 호출 횟수에 따라 정해 둔 응답을 주는 AI. null이면 정상 응답
     private class StubLlmClient implements LlmClient {
 
-        private final Set<Integer> failingSeqs;
-        private final Set<Integer> calledSeqs = ConcurrentHashMap.newKeySet();
+        private final BiFunction<Integer, Integer, String> script;
+        private final List<LlmRequest> requests = new CopyOnWriteArrayList<>();
 
-        private StubLlmClient(Set<Integer> failingSeqs) {
-            this.failingSeqs = failingSeqs;
+        private StubLlmClient(BiFunction<Integer, Integer, String> script) {
+            this.script = script;
         }
 
         @Override
         public LlmResponse generate(LlmRequest request) {
-            calledSeqs.add(request.seq());
-            if (failingSeqs.contains(request.seq())) {
-                throw new IllegalStateException("생성 실패");
-            }
-            return fakeLlmClient.generate(request);
+            requests.add(request);
+            String content = script.apply(request.seq(), countCalls(request.seq()));
+            return content == null ? fakeLlmClient.generate(request) : new LlmResponse(content, 0, 0);
         }
 
         @Override
         public String model() {
             return "stub";
+        }
+
+        private int countCalls(int seq) {
+            return (int) requests.stream().filter(request -> request.seq() == seq).count();
         }
     }
 }
