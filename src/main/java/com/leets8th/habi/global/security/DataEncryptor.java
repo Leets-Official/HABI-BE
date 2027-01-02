@@ -5,7 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HexFormat;
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import lombok.extern.slf4j.Slf4j;
@@ -45,6 +47,18 @@ public class DataEncryptor {
             throw new IllegalStateException("HABI_CRYPTO_KEY는 32바이트를 Base64로 적은 값이어야 합니다.");
         }
         return decoded;
+    }
+
+    // 원본을 알 수 없게 바꾸되, 같은 값이면 항상 같은 결과. 생일처럼 경우의 수가 적은 값은
+    // 일반 해시로는 전부 대입해서 찾을 수 있으므로 비밀 키가 들어가는 HMAC을 사용
+    public String fingerprint(String value) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key.getEncoded(), "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(("fingerprint|" + value).getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("지문 계산에 실패했습니다.", e);
+        }
     }
 
     public String encrypt(String plainText) {
