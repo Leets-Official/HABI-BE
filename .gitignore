@@ -40,3 +40,6 @@ out/
 .env
 application-dev.*
 application-prod.*
+
+### Private Content ###
+src/main/resources/private/
