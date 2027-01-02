@@ -9,6 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.leets8th.habi.domain.calc.controller.CalcController;
+import com.leets8th.habi.domain.calc.enums.Badge;
+import com.leets8th.habi.domain.calc.enums.Element;
+import com.leets8th.habi.domain.calc.service.BadgeCalculator;
 import com.leets8th.habi.domain.calc.service.F01CopyReader;
 import com.leets8th.habi.domain.calc.service.F01Service;
 import com.leets8th.habi.domain.saju.SajuCalculator;
@@ -17,6 +20,7 @@ import com.leets8th.habi.global.config.SecurityConfig;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -26,6 +30,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.skyscreamer.jsonassert.JSONAssert;
+import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -47,7 +53,7 @@ import tools.jackson.databind.node.ObjectNode;
 // 요청부터 응답까지 확인 (DB 없이 실행)
 // 원고 문장은 공개 저장소에 올리면 안 되므로 여기에 옮겨 적지 않음
 @WebMvcTest(controllers = CalcController.class)
-@Import({SecurityConfig.class, F01Service.class, F01ApiTest.SajuConfig.class})
+@Import({SecurityConfig.class, F01Service.class, BadgeCalculator.class, F01ApiTest.SajuConfig.class})
 class F01ApiTest {
 
     private static final String BIRTH = "2000-01-21"; // 무인일
@@ -95,7 +101,10 @@ class F01ApiTest {
                               },
                               "summary": {
                                 "keywords": ["하나 14", "둘 14", "셋 14"],
-                                "badges": []
+                                "badges": [
+                                  {"name": "[단일 오행 집중 EARTH]", "description": "[단일 오행 집중 설명]"},
+                                  {"name": "[도화]", "description": "[도화 설명]"}
+                                ]
                               }
                             }
                             """, JsonCompareMode.STRICT));
@@ -108,13 +117,32 @@ class F01ApiTest {
                     .isEqualTo(success(body(BIRTH, "SOLAR", false, null, null)));
         }
 
-        // 2000-02-04는 입춘이라 시간에 따라 연주와 월주가 바뀌는 날
-        @Test
-        void 입춘에도_시간을_바꿔도_결과가_같다() throws Exception {
-            String expected = success(body("2000-02-04", "SOLAR", false, null, null));
+        // 2000-05-05(입하)는 시간에 따라 월주가, 2000-02-04(입춘)는 연주와 월주가 바뀌는 날
+        @ParameterizedTest(name = "{0} {1} → {2}")
+        @CsvSource({
+                "2000-05-05, 00:00, [단일 오행 집중 WATER]/[음양 균등]",
+                "2000-05-05, 12:00, [단일 오행 집중 WATER]/[음양 균등]",
+                "2000-05-05, 23:59, [단일 오행 집중 WATER]/[음양 균등]",
+                "2000-02-04, 00:00, [최다 2개 공동]",
+                "2000-02-04, 12:00, [최다 2개 공동]",
+                "2000-02-04, 23:59, [최다 2개 공동]"
+        })
+        void 절입일과_입춘일에도_시간을_바꿔도_배지까지_결과가_같다(String date, String time, String badges)
+                throws Exception {
+            String result = success(body(date, "SOLAR", false, time, null));
 
-            assertThat(success(body("2000-02-04", "SOLAR", false, "00:00", null))).isEqualTo(expected);
-            assertThat(success(body("2000-02-04", "SOLAR", false, "23:59", null))).isEqualTo(expected);
+            assertThat(result).isEqualTo(success(body(date, "SOLAR", false, null, null)));
+            assertThat(JsonPath.<List<String>>read(result, "$.summary.badges[*].name"))
+                    .containsExactly(badges.split("/"));
+        }
+
+        // 1990-04-12(경오 경진 정미)는 어떤 배지도 맞지 않는 날
+        @Test
+        void 맞는_배지가_없으면_빈_배열이다() throws Exception {
+            call(body("1990-04-12", "SOLAR", false, null, null))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.summary.badges").isArray())
+                    .andExpect(jsonPath("$.summary.badges").isEmpty());
         }
 
         @ParameterizedTest(name = "{0}")
@@ -214,24 +242,48 @@ class F01ApiTest {
     class 실제_원고 {
 
         private final ClassPathResource file = new ClassPathResource("private/f01-by-day.json");
+        private final ClassPathResource badgeFile = new ClassPathResource("private/f01-badges.json");
 
         @Test
         void 일주_60개_모두_응답이_원고와_같다() throws Exception {
-            assumeTrue(file.exists(), "원고 파일이 없어 건너뜀");
+            assumeTrue(file.exists() && badgeFile.exists(), "원고 파일이 없어 건너뜀");
             JsonNode copies = new JsonMapper().readTree(file.getContentAsByteArray());
             // 2000-01-07이 갑자일이라 그날부터 60일이면 60갑자가 한 번씩 나옴
             LocalDate gapja = LocalDate.of(2000, 1, 7);
 
             for (int i = 0; i < 60; i++) {
-                // 원고에 서버가 채우는 값 2개만 더한 것과 응답 전체가 같아야 함
+                String json = success(body(gapja.plusDays(i).toString(), "SOLAR", false, null, null));
+
+                // 원고에 서버가 채우는 값 2개만 더한 것과 응답 전체가 같아야 함 (배지는 아래 테스트에서 확인)
                 ObjectNode expected = (ObjectNode) copies.get(SajuPillar.fromIndex(i).koreanName());
                 expected.put("engineVersion", "SAJU-1.0.0");
-                ((ObjectNode) expected.get("summary")).putArray("badges");
-
-                call(body(gapja.plusDays(i).toString(), "SOLAR", false, null, null))
-                        .andExpect(status().isOk())
-                        .andExpect(content().json(expected.toString(), JsonCompareMode.STRICT));
+                ((ObjectNode) expected.get("summary"))
+                        .set("badges", new JsonMapper().readTree(json).at("/summary/badges"));
+                JSONAssert.assertEquals(expected.toString(), json, JSONCompareMode.STRICT);
             }
+        }
+
+        // 2000-01-21은 단일 오행 집중(EARTH), 도화
+        @Test
+        void 배지의_이름과_설명이_원고와_같다() throws Exception {
+            assumeTrue(file.exists() && badgeFile.exists(), "원고 파일이 없어 건너뜀");
+            JsonNode copies = new JsonMapper().readTree(badgeFile.getContentAsByteArray());
+            JsonNode single = find(copies, "단일 오행 집중");
+            JsonNode dohwa = find(copies, "도화");
+
+            call(body(BIRTH, "SOLAR", false, null, null))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.summary.badges.length()").value(2))
+                    .andExpect(jsonPath("$.summary.badges[0].name").value(single.at("/labels/EARTH").asString()))
+                    .andExpect(jsonPath("$.summary.badges[0].description").value(single.get("description").asString()))
+                    .andExpect(jsonPath("$.summary.badges[1].name").value(dohwa.get("name").asString()))
+                    .andExpect(jsonPath("$.summary.badges[1].description").value(dohwa.get("description").asString()));
+        }
+
+        private JsonNode find(JsonNode copies, String condition) {
+            return copies.valueStream()
+                    .filter(copy -> copy.get("condition").asString().equals(condition))
+                    .findFirst().orElseThrow();
         }
     }
 
@@ -289,7 +341,27 @@ class F01ApiTest {
             String json = IntStream.range(0, 60)
                     .mapToObj(i -> "\"" + SajuPillar.fromIndex(i).koreanName() + "\": " + copy(i))
                     .collect(Collectors.joining(",", "{", "}"));
-            return new F01CopyReader(new ByteArrayResource(json.getBytes(StandardCharsets.UTF_8)));
+            return new F01CopyReader(toResource(json), fakeBadges());
+        }
+
+        // 이름은 "[도화]", 설명은 "[도화 설명]". 단일 오행 집중의 이름은 "[단일 오행 집중 EARTH]"
+        static ByteArrayResource fakeBadges() {
+            return toResource(Arrays.stream(Badge.values())
+                    .map(badge -> """
+                            {"priority": 1, "condition": "#", "name": "[#]", "description": "[# 설명]"%s}"""
+                            .formatted(badge == Badge.SINGLE_ELEMENT ? ", \"labels\": " + labels() : "")
+                            .replace("#", badge.getCondition()))
+                    .collect(Collectors.joining(",", "[", "]")));
+        }
+
+        private static String labels() {
+            return Arrays.stream(Element.values())
+                    .map(element -> "\"%1$s\": \"[# %1$s]\"".formatted(element))
+                    .collect(Collectors.joining(",", "{", "}"));
+        }
+
+        private static ByteArrayResource toResource(String json) {
+            return new ByteArrayResource(json.getBytes(StandardCharsets.UTF_8));
         }
 
         private String copy(int index) {
@@ -314,7 +386,7 @@ class F01ApiTest {
 
         @Bean
         F01CopyReader missingCopyReader() {
-            return new F01CopyReader(new ClassPathResource("private/없는-파일.json"));
+            return new F01CopyReader(new ClassPathResource("private/없는-파일.json"), FakeCopyConfig.fakeBadges());
         }
     }
 }

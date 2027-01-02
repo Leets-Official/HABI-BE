@@ -3,6 +3,7 @@ package com.leets8th.habi.domain.calc.service;
 import com.leets8th.habi.domain.calc.dto.request.F01Request;
 import com.leets8th.habi.domain.calc.dto.response.F01Response;
 import com.leets8th.habi.domain.saju.SajuCalculator;
+import com.leets8th.habi.domain.saju.SajuChart;
 import com.leets8th.habi.domain.saju.SajuResult;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -21,13 +22,16 @@ public class F01Service {
 
     private final SajuCalculator sajuCalculator;
     private final F01CopyReader copyReader;
+    private final BadgeCalculator badgeCalculator;
 
     public F01Response calculate(F01Request request) {
         SajuResult result = sajuCalculator.calculate(request.calendarType(), request.birthDate(),
                 request.leapMonth(), request.birthTime(), LocalDate.now(SEOUL));
 
-        // 시간을 입력해도 결과가 바뀌지 않도록 base의 일주만 사용
-        F01Response copy = copyReader.find(result.base().day().koreanName());
+        // 시간을 입력해도 결과가 바뀌지 않도록 base만 사용
+        SajuChart base = result.base();
+        F01Response copy = copyReader.find(base.day().koreanName());
+        List<F01Response.Badge> badges = copyReader.findBadges(badgeCalculator.calculate(base));
 
         // 엔진 버전과 배지만 서버가 채우고 나머지는 원고 그대로
         return new F01Response(
@@ -38,6 +42,6 @@ public class F01Service {
                 copy.relationship(),
                 copy.rival(),
                 copy.opportunity(),
-                new F01Response.Summary(copy.summary().keywords(), List.of())); // TODO: 배지 계산 연결
+                new F01Response.Summary(copy.summary().keywords(), badges));
     }
 }
