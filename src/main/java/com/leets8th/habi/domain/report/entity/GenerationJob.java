@@ -59,6 +59,10 @@ public class GenerationJob extends BaseEntity {
         this.model = model;
     }
 
+    public void start() {
+        this.status = JobStatus.RUNNING;
+    }
+
     // 끝난 상태와 종료 시각은 항상 함께 바뀌어야 함 (DB CHECK)
     public void succeed(OffsetDateTime now) {
         this.status = JobStatus.SUCCEEDED;

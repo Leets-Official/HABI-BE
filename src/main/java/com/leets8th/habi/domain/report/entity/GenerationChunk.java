@@ -41,4 +41,23 @@ public class GenerationChunk {
         this.id = new GenerationChunkId(jobId, (short) seq);
         this.status = ChunkStatus.PENDING;
     }
+
+    public void start() {
+        this.status = ChunkStatus.RUNNING;
+    }
+
+    public void succeed(String content, int inputTokens, int outputTokens) {
+        this.status = ChunkStatus.SUCCEEDED;
+        this.content = content;
+        this.inputTokens = inputTokens;
+        this.outputTokens = outputTokens;
+    }
+
+    public void fail() {
+        this.status = ChunkStatus.FAILED;
+    }
+
+    public boolean isSucceeded() {
+        return status == ChunkStatus.SUCCEEDED;
+    }
 }

@@ -8,4 +8,10 @@ public interface GenerationJobRepository extends JpaRepository<GenerationJob, Lo
 
     // 진행 중인 작업. 한 주문에 최대 1건
     Optional<GenerationJob> findByOrderIdAndFinishedAtIsNull(Long orderId);
+
+    // 이 주문의 마지막 작업
+    Optional<GenerationJob> findFirstByOrderIdOrderByIdDesc(Long orderId);
+
+    // 끝나지 않은 작업 중 가장 먼저 등록된 것
+    Optional<GenerationJob> findFirstByFinishedAtIsNullOrderById();
 }
