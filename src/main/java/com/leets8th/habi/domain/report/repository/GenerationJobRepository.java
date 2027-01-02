@@ -2,6 +2,7 @@ package com.leets8th.habi.domain.report.repository;
 
 import com.leets8th.habi.domain.report.entity.GenerationJob;
 import com.leets8th.habi.domain.report.enums.JobStatus;
+import java.math.BigDecimal;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -22,4 +23,13 @@ public interface GenerationJobRepository extends JpaRepository<GenerationJob, Lo
     @Modifying
     @Query("update GenerationJob j set j.status = :status where j.id = :jobId and j.finishedAt is null")
     int updateStatus(Long jobId, JobStatus status);
+
+    // 여러 묶음이 동시에 더해도 빠지지 않도록 DB에서 더함
+    @Modifying
+    @Query("update GenerationJob j set j.costKrw = j.costKrw + :costKrw where j.id = :jobId")
+    int addCost(Long jobId, BigDecimal costKrw);
+
+    // 이 주문의 모든 작업에 쓴 비용. 작업이 없으면 비어 있음
+    @Query("select sum(j.costKrw) from GenerationJob j where j.orderId = :orderId")
+    Optional<BigDecimal> sumCostByOrderId(Long orderId);
 }

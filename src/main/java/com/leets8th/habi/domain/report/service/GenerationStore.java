@@ -3,12 +3,16 @@ package com.leets8th.habi.domain.report.service;
 import com.leets8th.habi.domain.report.client.LlmRequest;
 import com.leets8th.habi.domain.report.client.LlmResponse;
 import com.leets8th.habi.domain.report.dto.GenerationTask;
+import com.leets8th.habi.domain.report.dto.LlmCall;
+import com.leets8th.habi.domain.report.entity.CostLog;
 import com.leets8th.habi.domain.report.entity.GenerationChunk;
 import com.leets8th.habi.domain.report.entity.GenerationChunkId;
 import com.leets8th.habi.domain.report.entity.GenerationJob;
 import com.leets8th.habi.domain.report.entity.Report;
+import com.leets8th.habi.domain.report.enums.CostKind;
 import com.leets8th.habi.domain.report.enums.JobStatus;
 import com.leets8th.habi.domain.report.enums.ReportPlan;
+import com.leets8th.habi.domain.report.repository.CostLogRepository;
 import com.leets8th.habi.domain.report.repository.GenerationChunkRepository;
 import com.leets8th.habi.domain.report.repository.GenerationJobRepository;
 import com.leets8th.habi.domain.report.repository.GenerationSource;
@@ -16,6 +20,8 @@ import com.leets8th.habi.domain.report.repository.GenerationSourceRepository;
 import com.leets8th.habi.domain.report.repository.ReportRepository;
 import com.leets8th.habi.domain.report.validation.ReportValidationFailure;
 import com.leets8th.habi.domain.report.validation.ReportValidator;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +44,7 @@ public class GenerationStore {
     private final GenerationChunkRepository chunkRepository;
     private final GenerationSourceRepository sourceRepository;
     private final ReportRepository reportRepository;
+    private final CostLogRepository costLogRepository;
     private final ReportValidator reportValidator;
     private final JsonMapper jsonMapper;
 
@@ -57,7 +64,33 @@ public class GenerationStore {
             int seq = chunk.getId().seq();
             requests.add(new LlmRequest(plan, seq, plan.chapterIds(seq), source.analysis(), null));
         }
-        return new GenerationTask(jobId, requests);
+        BigDecimal spentKrw = jobRepository.sumCostByOrderId(job.getOrderId()).orElse(BigDecimal.ZERO);
+        return new GenerationTask(jobId, requests, plan.getCostCapKrw(), spentKrw);
+    }
+
+    // AI 호출 1번을 기록하고 작업의 누적 비용에 더함 (FN-OPS-04)
+    // 묶음이나 리포트 저장과 다른 트랜잭션이라, 생성이 실패해도 비용 기록은 남음
+    public void recordCall(Long jobId, LlmCall call) {
+        GenerationJob job = findJob(jobId);
+        int retries = findChunk(jobId, call.request().seq()).getRetryCount();
+        LlmResponse response = call.response();
+        BigDecimal costKrw = response == null ? BigDecimal.ZERO
+                : response.costKrw().setScale(2, RoundingMode.UP);
+
+        costLogRepository.save(CostLog.builder()
+                .jobId(jobId)
+                .productCode(call.request().plan().name())
+                .kind(retries == 0 ? CostKind.GENERATE : CostKind.RETRY)
+                .model(call.model())
+                .promptVersion(job.getPromptVersion())
+                .inputTokens(response == null ? 0 : response.inputTokens())
+                .outputTokens(response == null ? 0 : response.outputTokens())
+                .retries(retries)
+                .durationMs(call.durationMs())
+                .costKrw(costKrw)
+                .validationResult(call.validationResult())
+                .build());
+        jobRepository.addCost(jobId, costKrw);
     }
 
     public void completeChunk(Long jobId, int seq, LlmResponse response) {
@@ -85,12 +118,12 @@ public class GenerationStore {
 
     // 모든 묶음이 성공하고 전체 검사를 통과했을 때만 리포트를 저장
     // 전체 검사에 걸리면 다시 만들 묶음을 돌려주고, 작업이 끝났으면(성공·실패) 비어 있음
-    // TODO 비용 기록과 비용 상한은 다음 이슈에서 추가
-    public Optional<LlmRequest> finish(Long jobId) {
+    // costCapHit: 비용 상한 때문에 만들지 못한 묶음이 있으면 true. 사용자가 다시 시도할 수 없게 됨 (D-623)
+    public Optional<LlmRequest> finish(Long jobId, boolean costCapHit) {
         GenerationJob job = findJob(jobId);
         List<GenerationChunk> chunks = chunkRepository.findByIdJobIdOrderByIdSeq(jobId);
         if (!chunks.stream().allMatch(GenerationChunk::isSucceeded)) {
-            job.fail(false, OffsetDateTime.now());
+            job.fail(costCapHit, OffsetDateTime.now());
             return Optional.empty();
         }
         GenerationSource source = findSource(job);

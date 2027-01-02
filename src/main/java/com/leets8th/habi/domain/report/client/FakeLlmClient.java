@@ -3,6 +3,7 @@ package com.leets8th.habi.domain.report.client;
 import com.leets8th.habi.domain.report.validation.ChapterSpec;
 import com.leets8th.habi.domain.report.validation.FieldRule;
 import com.leets8th.habi.domain.report.validation.ReportSpec;
+import java.math.BigDecimal;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -28,7 +29,12 @@ public class FakeLlmClient implements LlmClient {
         for (String chapterId : request.chapterIds()) {
             writeChapter(chapters.addObject(), spec.chapter(chapterId));
         }
-        return new LlmResponse(jsonMapper.writeValueAsString(root), 0, 0);
+        return new LlmResponse(jsonMapper.writeValueAsString(root), 0, 0, BigDecimal.ZERO);
+    }
+
+    @Override
+    public BigDecimal maxCostKrw(LlmRequest request) {
+        return BigDecimal.ZERO;
     }
 
     @Override
