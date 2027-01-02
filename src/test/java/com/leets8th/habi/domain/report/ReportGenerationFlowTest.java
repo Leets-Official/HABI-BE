@@ -7,18 +7,26 @@ import com.leets8th.habi.domain.report.client.FakeLlmClient;
 import com.leets8th.habi.domain.report.client.LlmClient;
 import com.leets8th.habi.domain.report.client.LlmRequest;
 import com.leets8th.habi.domain.report.client.LlmResponse;
+import com.leets8th.habi.domain.report.entity.CostLog;
 import com.leets8th.habi.domain.report.entity.GenerationChunk;
 import com.leets8th.habi.domain.report.entity.GenerationJob;
 import com.leets8th.habi.domain.report.enums.ChunkStatus;
+import com.leets8th.habi.domain.report.enums.CostKind;
 import com.leets8th.habi.domain.report.enums.JobStatus;
 import com.leets8th.habi.domain.report.enums.ReportPlan;
+import com.leets8th.habi.domain.report.enums.ValidationResult;
+import com.leets8th.habi.domain.report.repository.CostLogRepository;
 import com.leets8th.habi.domain.report.repository.GenerationChunkRepository;
 import com.leets8th.habi.domain.report.repository.GenerationJobRepository;
 import com.leets8th.habi.domain.report.repository.ReportRepository;
+import com.leets8th.habi.domain.report.service.ChunkGenerator;
+import com.leets8th.habi.domain.report.service.CostSummaryService;
 import com.leets8th.habi.domain.report.service.GenerationStore;
 import com.leets8th.habi.domain.report.service.ReportGenerationService;
 import com.leets8th.habi.domain.report.service.ReportGenerator;
 import com.leets8th.habi.domain.report.validation.ChunkValidator;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -60,6 +68,10 @@ class ReportGenerationFlowTest {
     @Autowired
     private ReportRepository reportRepository;
     @Autowired
+    private CostLogRepository costLogRepository;
+    @Autowired
+    private CostSummaryService costSummaryService;
+    @Autowired
     private TransactionTemplate transactionTemplate;
     @Autowired
     private JdbcTemplate jdbc;
@@ -78,6 +90,7 @@ class ReportGenerationFlowTest {
     void tearDown() {
         String orders = " WHERE order_id IN (SELECT id FROM purchase_order WHERE member_id = ?)";
         jdbc.update("DELETE FROM report" + orders, memberId);
+        jdbc.update("DELETE FROM cost_log WHERE job_id IN (SELECT id FROM generation_job" + orders + ")", memberId);
         jdbc.update("DELETE FROM generation_job" + orders, memberId); // 묶음은 함께 지워짐
         jdbc.update("DELETE FROM order_input" + orders, memberId);
         jdbc.update("DELETE FROM purchase_order WHERE member_id = ?", memberId);
@@ -236,8 +249,71 @@ class ReportGenerationFlowTest {
         assertThat(reportRepository.findByOrderId(orderId)).isPresent();
     }
 
+    @Test
+    void 실패한_호출까지_호출마다_비용을_기록한다() {
+        Long orderId = createOrder("M01");
+        Long jobId = request(orderId);
+        // 2번 묶음: 첫 번째는 응답 없음, 두 번째는 검사 탈락, 세 번째는 통과
+        StubLlmClient llmClient = new StubLlmClient((seq, call) -> {
+            if (seq == 2 && call == 1) {
+                throw new IllegalStateException("생성 실패");
+            }
+            return seq == 2 && call == 2 ? "{}" : null;
+        }, "10.50");
+
+        run(jobId, llmClient);
+
+        List<CostLog> logs = costLogRepository.findByJobIdOrderById(jobId);
+        assertThat(logs).hasSize(4);
+        assertThat(logs).filteredOn(log -> log.getKind() == CostKind.RETRY)
+                .extracting(CostLog::getValidationResult)
+                .containsExactly(ValidationResult.FAIL, ValidationResult.PASS);
+        assertThat(logs).filteredOn(log -> log.getValidationResult() == null).singleElement()
+                .satisfies(log -> assertThat(log.getCostKrw()).isEqualByComparingTo("0"));
+        assertThat(findJob(jobId).getStatus()).isEqualTo(JobStatus.SUCCEEDED);
+        assertThat(findJob(jobId).getCostKrw()).isEqualByComparingTo("31.50");
+    }
+
+    @Test
+    void 비용_상한을_넘기_전에_멈추고_기록은_남긴다() {
+        Long orderId = createOrder("M01"); // 상한 300원
+        Long jobId = request(orderId);
+        // 두 묶음을 한 번씩 만들면 240원. 2번 묶음을 다시 만들면 360원이라 호출하지 않아야 함
+        StubLlmClient llmClient = new StubLlmClient((seq, call) -> seq == 2 ? "{}" : null, "120");
+
+        run(jobId, llmClient);
+
+        GenerationJob job = findJob(jobId);
+        assertThat(llmClient.requests).hasSize(2);
+        assertThat(job.getStatus()).isEqualTo(JobStatus.FAILED);
+        assertThat(job.isCostCapHit()).isTrue();
+        assertThat(job.getCostKrw()).isEqualByComparingTo("240");
+        assertThat(costLogRepository.findByJobIdOrderById(jobId)).hasSize(2);
+        assertThat(reportRepository.findByOrderId(orderId)).isEmpty();
+    }
+
+    @Test
+    void 하루_비용은_한국_시간_0시부터_더한다() {
+        Long jobId = request(createOrder("M01"));
+        insertCost(jobId, "1", "2099-01-01T23:59:59+09:00");
+        insertCost(jobId, "20", "2099-01-02T00:00:00+09:00");
+        insertCost(jobId, "300", "2099-01-02T23:59:59+09:00");
+        insertCost(jobId, "4000", "2099-01-03T00:00:00+09:00");
+
+        assertThat(costSummaryService.dailyTotal(LocalDate.of(2099, 1, 2))).isEqualByComparingTo("320");
+        assertThat(costSummaryService.dailyTotal(LocalDate.of(2099, 1, 10))).isEqualByComparingTo("0");
+    }
+
+    private void insertCost(Long jobId, String costKrw, String createdAt) {
+        jdbc.update("""
+                INSERT INTO cost_log (job_id, product_code, kind, model, prompt_version, cost_krw, created_at)
+                VALUES (?, 'M01', 'GENERATE', 'test', '0.1', CAST(? AS numeric), CAST(? AS timestamptz))
+                """, jobId, costKrw, createdAt);
+    }
+
     private void run(Long jobId, LlmClient llmClient) {
-        new ReportGenerator(generationStore, llmClient, chunkValidator).run(jobId);
+        new ReportGenerator(generationStore, new ChunkGenerator(generationStore, llmClient, chunkValidator))
+                .run(jobId);
     }
 
     private String fake(ReportPlan plan, int seq) {
@@ -276,17 +352,29 @@ class ReportGenerationFlowTest {
     private class StubLlmClient implements LlmClient {
 
         private final BiFunction<Integer, Integer, String> script;
+        private final BigDecimal costKrw; // 호출 1번의 비용
         private final List<LlmRequest> requests = new CopyOnWriteArrayList<>();
 
         private StubLlmClient(BiFunction<Integer, Integer, String> script) {
+            this(script, "0");
+        }
+
+        private StubLlmClient(BiFunction<Integer, Integer, String> script, String costKrw) {
             this.script = script;
+            this.costKrw = new BigDecimal(costKrw);
         }
 
         @Override
         public LlmResponse generate(LlmRequest request) {
             requests.add(request);
             String content = script.apply(request.seq(), countCalls(request.seq()));
-            return content == null ? fakeLlmClient.generate(request) : new LlmResponse(content, 0, 0);
+            return new LlmResponse(
+                    content == null ? fakeLlmClient.generate(request).content() : content, 100, 200, costKrw);
+        }
+
+        @Override
+        public BigDecimal maxCostKrw(LlmRequest request) {
+            return costKrw;
         }
 
         @Override
