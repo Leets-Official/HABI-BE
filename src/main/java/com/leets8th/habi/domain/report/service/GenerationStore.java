@@ -46,6 +46,7 @@ public class GenerationStore {
     private final ReportRepository reportRepository;
     private final CostLogRepository costLogRepository;
     private final ReportValidator reportValidator;
+    private final ReportDataCleaner reportDataCleaner;
     private final JsonMapper jsonMapper;
 
     // 이미 성공한 묶음은 빼고 돌려주므로, 중간에 멈췄던 작업도 이어서 할 수 있음
@@ -134,8 +135,10 @@ public class GenerationStore {
             return rewriteChunk(job, chunks, plan, source, failure.get());
         }
         reportRepository.save(new Report(
-                job.getOrderId(), merge(source.productCode(), chunks), source.targetFingerprint()));
+                job.getOrderId(), merge(source, chunks), source.targetFingerprint()));
         job.succeed(OffsetDateTime.now());
+        // 리포트가 저장되지 않으면 삭제도 함께 취소됨
+        reportDataCleaner.deleteInput(job.getOrderId());
         return Optional.empty();
     }
 
@@ -156,9 +159,14 @@ public class GenerationStore {
     }
 
     // 묶음 순서대로 장을 이어 붙임
-    private String merge(String productCode, List<GenerationChunk> chunks) {
+    // 분석값은 곧 지워지므로, 화면에 그릴 값(사주 표, 오행 분포 등)은 analysis의 display에서 옮겨 둠
+    private String merge(GenerationSource source, List<GenerationChunk> chunks) {
         ObjectNode report = jsonMapper.createObjectNode();
-        report.put("product", productCode);
+        report.put("product", source.productCode());
+        JsonNode display = jsonMapper.readTree(source.analysis()).path("display");
+        if (display.isObject()) {
+            report.set("display", display);
+        }
         ArrayNode chapters = report.putArray("chapters");
         for (GenerationChunk chunk : chunks) {
             for (JsonNode chapter : jsonMapper.readTree(chunk.getContent()).path("chapters")) {

@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface CostLogRepository extends JpaRepository<CostLog, Long> {
@@ -15,4 +16,8 @@ public interface CostLogRepository extends JpaRepository<CostLog, Long> {
     // from 이상 to 미만. 기록이 없으면 비어 있음
     @Query("select sum(c.costKrw) from CostLog c where c.createdAt >= :from and c.createdAt < :to")
     Optional<BigDecimal> sumCostBetween(OffsetDateTime from, OffsetDateTime to);
+
+    @Modifying
+    @Query("delete from CostLog c where c.createdAt < :before")
+    int deleteCreatedBefore(OffsetDateTime before);
 }

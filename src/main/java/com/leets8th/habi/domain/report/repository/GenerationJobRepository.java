@@ -3,6 +3,7 @@ package com.leets8th.habi.domain.report.repository;
 import com.leets8th.habi.domain.report.entity.GenerationJob;
 import com.leets8th.habi.domain.report.enums.JobStatus;
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -32,4 +33,12 @@ public interface GenerationJobRepository extends JpaRepository<GenerationJob, Lo
     // 이 주문의 모든 작업에 쓴 비용. 작업이 없으면 비어 있음
     @Query("select sum(j.costKrw) from GenerationJob j where j.orderId = :orderId")
     Optional<BigDecimal> sumCostByOrderId(Long orderId);
+
+    // 묶음은 DB에서 함께 지워짐(ON DELETE CASCADE). 비용 기록이 남아 있으면 지우지 않음
+    @Modifying
+    @Query("""
+            delete from GenerationJob j where j.finishedAt < :before
+            and not exists (select c.id from CostLog c where c.jobId = j.id)
+            """)
+    int deleteFinishedBefore(OffsetDateTime before);
 }
