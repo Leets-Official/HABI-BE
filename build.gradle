@@ -40,6 +40,9 @@ dependencies {
 
 	// API 문서
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1'
+
+	// 만세력 (연주·월주, 음력 변환). 버전 고정
+	implementation 'io.github.jaeyeonling:saju-korea:0.1.0'
 }
 
 tasks.named('test') {
