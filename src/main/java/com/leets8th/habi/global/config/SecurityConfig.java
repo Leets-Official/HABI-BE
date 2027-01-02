@@ -17,6 +17,7 @@ public class SecurityConfig {
 
     private static final String[] PUBLIC_URLS = {
             "/health",
+            "/api/calc/f01",
             "/swagger-ui/**",
             "/v3/api-docs/**"
     };

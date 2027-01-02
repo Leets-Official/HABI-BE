@@ -45,6 +45,13 @@ class SecurityConfigTest {
     }
 
     @Test
+    void 미래_결산은_로그인_없이_열려_있다() throws Exception {
+        // 이 테스트에는 CalcController가 없어서 404가 나오지만, 보안에 막히면 403이 나온다
+        int status = mvc.perform(post("/api/calc/f01")).andReturn().getResponse().getStatus();
+        assertThat(status).isNotIn(401, 403);
+    }
+
+    @Test
     void 열어_두지_않은_주소는_막힌다() throws Exception {
         mvc.perform(get("/api/members/me"))
                 .andExpect(status().isForbidden());
