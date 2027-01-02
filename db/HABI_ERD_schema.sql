@@ -267,10 +267,10 @@ CREATE TABLE event_identity (                  -- 탈퇴 후 재가입 판별
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE auth_draft (                      -- 로그인 복귀 15분, 브라우저 교환 5분
+CREATE TABLE auth_draft (                      -- 로그인 복귀 15분, 가입 대기 30분, 브라우저 교환 5분. 사용하거나 만료되면 행 삭제
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   token_hash varchar(64) NOT NULL UNIQUE,
-  kind       varchar(10) NOT NULL CHECK (kind IN ('LOGIN','HANDOFF')),
+  kind       varchar(10) NOT NULL CHECK (kind IN ('LOGIN','SIGNUP','HANDOFF')),
   payload_encrypted text NOT NULL,           -- 제3자 생일은 넣지 않음
   expires_at timestamptz NOT NULL,
   used_at    timestamptz

@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.leets8th.habi.domain.auth.service.AuthCookies;
+import com.leets8th.habi.domain.auth.service.SessionService;
 import com.leets8th.habi.global.health.HealthController;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -29,6 +32,12 @@ class SecurityConfigTest {
     @Autowired
     private MockMvc mvc;
 
+    @MockitoBean
+    private SessionService sessionService;
+
+    @MockitoBean
+    private AuthCookies authCookies;
+
     @Test
     void 헬스체크는_로그인_없이_열려_있다() throws Exception {
         mvc.perform(get("/health"))
@@ -39,15 +48,24 @@ class SecurityConfigTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"/swagger-ui/index.html", "/v3/api-docs"})
     void Swagger_주소는_보안에_막히지_않는다(String url) throws Exception {
-        // 이 테스트 환경에는 Swagger가 없어서 404가 나오지만, 보안에 막히면 403이 나온다
+        // 이 테스트 환경에는 Swagger가 없어서 404가 나오지만, 보안에 막히면 401이 나온다
+        int status = mvc.perform(get(url)).andReturn().getResponse().getStatus();
+        assertThat(status).isNotIn(401, 403);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"/api/auth/kakao/start", "/api/dev/login"})
+    void 로그인_없이_쓰는_주소는_보안에_막히지_않는다(String url) throws Exception {
         int status = mvc.perform(get(url)).andReturn().getResponse().getStatus();
         assertThat(status).isNotIn(401, 403);
     }
 
     @Test
-    void 열어_두지_않은_주소는_막힌다() throws Exception {
+    void 열어_두지_않은_주소는_로그인이_필요하다() throws Exception {
         mvc.perform(get("/api/members/me"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().json(
+                        "{\"code\":\"AUTH_REQUIRED\",\"message\":\"로그인이 필요합니다.\"}", JsonCompareMode.STRICT));
     }
 
     @Test
@@ -87,5 +105,12 @@ class SecurityConfigTest {
                         .header("Access-Control-Request-Method", "GET"))
                 .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test
+    @WithMockUser
+    void 허용하지_않은_주소에서_보낸_변경_요청은_로그인해도_막힌다() throws Exception {
+        mvc.perform(post("/api/members/me").header("Origin", "https://unknown.example.com"))
+                .andExpect(status().isForbidden());
     }
 }
