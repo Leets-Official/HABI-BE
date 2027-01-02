@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface MemberRepository extends JpaRepository<Member, Long> {
 
@@ -30,6 +31,8 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     void insertConsent(Long memberId, String doc, String version, OffsetDateTime now);
 
     // 이미 다른 계정에 연결된 방문자 ID는 그대로 둠
+    // 기존 회원 로그인은 카카오 호출 때문에 트랜잭션 없이 진행되므로 여기서 트랜잭션을 시작함
+    @Transactional
     @Modifying
     @Query(nativeQuery = true, value = """
             INSERT INTO visitor_link (visitor_id, member_id, linked_at)

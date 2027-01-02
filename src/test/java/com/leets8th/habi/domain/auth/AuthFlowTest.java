@@ -237,6 +237,29 @@ class AuthFlowTest {
         assertThat(count("member where kakao_id = 'test-flow' and test_account")).isEqualTo(1);
     }
 
+    // 테스트의 트랜잭션이 서비스에 빠진 트랜잭션을 가리지 않도록 실제 요청처럼 트랜잭션 없이 확인
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void 트랜잭션_없이_요청해도_기존_회원이_로그인되고_방문자가_연결된다() throws Exception {
+        String member = "(select id from member where kakao_id = '" + KAKAO_ID + "')";
+        try {
+            join();
+            jdbc.update("delete from visitor_link where member_id in " + member);
+
+            complete(start(DRAFT))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isNewMember").value(false))
+                    .andExpect(jsonPath("$.returnDraft.purpose").value("ORDER"))
+                    .andExpect(cookie().exists(AuthCookies.SESSION));
+            assertThat(count("visitor_link where visitor_id = 'visitor-1' and member_id in " + member)).isEqualTo(1);
+        } finally {
+            jdbc.update("delete from visitor_link where member_id in " + member);
+            jdbc.update("delete from login_session where member_id in " + member);
+            jdbc.update("delete from consent where member_id in " + member);
+            jdbc.update("delete from member where kakao_id = '" + KAKAO_ID + "'");
+        }
+    }
+
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void 동시에_가입해도_회원은_한_명이다() throws Exception {
