@@ -15,6 +15,12 @@ public record F01Response(
         Summary summary
 ) {
 
+    // 생일이 로그에 남지 않게 함. 별명과 배지를 함께 보면 생일을 좁힐 수 있음
+    @Override
+    public String toString() {
+        return "F01Response[hidden]";
+    }
+
     public record Character(String animal, String alias, String trait, String yearTheme) {
     }
 

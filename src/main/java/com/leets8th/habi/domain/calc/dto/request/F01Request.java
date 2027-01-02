@@ -22,4 +22,10 @@ public record F01Request(
         String birthTime,                   // HH:mm, 모르면 null
         String mbti                         // 결과에 쓰지 않으므로 어떤 값이 와도 무시
 ) {
+
+    // 생일이 로그에 남지 않게 함
+    @Override
+    public String toString() {
+        return "F01Request[hidden]";
+    }
 }
