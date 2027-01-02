@@ -38,6 +38,10 @@ class ErrorContractTest {
     // 명세: 상태 코드 | code | message
     @ParameterizedTest(name = "{1}")
     @CsvSource(delimiter = '|', value = {
+            "401|AUTH_REQUIRED|로그인이 필요합니다.",
+            "401|KAKAO_LOGIN_FAILED|카카오 로그인에 실패했습니다. 다시 로그인해 주세요.",
+            "503|KAKAO_UNAVAILABLE|카카오 로그인을 잠시 사용할 수 없습니다.",
+            "400|TERMS_REQUIRED|필수 약관과 만 14세 이상 확인이 필요합니다.",
             "400|INVALID_DATE|날짜가 올바르지 않습니다.",
             "400|OUT_OF_RANGE|입력할 수 있는 날짜 범위가 아닙니다.",
             "400|INVALID_LEAP_MONTH|입력한 달에는 윤달이 없어요. 평달인지 확인해 주세요.",

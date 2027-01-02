@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.leets8th.habi.domain.auth.service.AuthCookies;
+import com.leets8th.habi.domain.auth.service.SessionService;
 import com.leets8th.habi.domain.calc.controller.CalcController;
 import com.leets8th.habi.domain.calc.enums.Badge;
 import com.leets8th.habi.domain.calc.enums.Element;
@@ -43,6 +45,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -60,6 +63,12 @@ class F01ApiTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @MockitoBean
+    private SessionService sessionService;
+
+    @MockitoBean
+    private AuthCookies authCookies;
 
     // 지어낸 원고로 확인하므로 원고 파일이 없어도 실행됨
     @Nested
