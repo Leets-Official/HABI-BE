@@ -7,15 +7,19 @@ import com.leets8th.habi.domain.report.entity.GenerationChunk;
 import com.leets8th.habi.domain.report.entity.GenerationChunkId;
 import com.leets8th.habi.domain.report.entity.GenerationJob;
 import com.leets8th.habi.domain.report.entity.Report;
+import com.leets8th.habi.domain.report.enums.JobStatus;
 import com.leets8th.habi.domain.report.enums.ReportPlan;
 import com.leets8th.habi.domain.report.repository.GenerationChunkRepository;
 import com.leets8th.habi.domain.report.repository.GenerationJobRepository;
 import com.leets8th.habi.domain.report.repository.GenerationSource;
 import com.leets8th.habi.domain.report.repository.GenerationSourceRepository;
 import com.leets8th.habi.domain.report.repository.ReportRepository;
+import com.leets8th.habi.domain.report.validation.ReportValidationFailure;
+import com.leets8th.habi.domain.report.validation.ReportValidator;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +38,7 @@ public class GenerationStore {
     private final GenerationChunkRepository chunkRepository;
     private final GenerationSourceRepository sourceRepository;
     private final ReportRepository reportRepository;
+    private final ReportValidator reportValidator;
     private final JsonMapper jsonMapper;
 
     // 이미 성공한 묶음은 빼고 돌려주므로, 중간에 멈췄던 작업도 이어서 할 수 있음
@@ -50,7 +55,7 @@ public class GenerationStore {
             }
             chunk.start();
             int seq = chunk.getId().seq();
-            requests.add(new LlmRequest(plan, seq, plan.chapterIds(seq), source.analysis()));
+            requests.add(new LlmRequest(plan, seq, plan.chapterIds(seq), source.analysis(), null));
         }
         return new GenerationTask(jobId, requests);
     }
@@ -59,23 +64,58 @@ public class GenerationStore {
         findChunk(jobId, seq).succeed(response.content(), response.inputTokens(), response.outputTokens());
     }
 
+    // 실패한 묶음만 다시 만듦. 횟수를 다 썼으면 실패로 저장하고 false
+    public boolean retryChunk(Long jobId, int seq) {
+        GenerationChunk chunk = findChunk(jobId, seq);
+        if (!chunk.retry()) {
+            chunk.fail();
+            return false;
+        }
+        jobRepository.updateStatus(jobId, JobStatus.REWRITING);
+        return true;
+    }
+
     public void failChunk(Long jobId, int seq) {
         findChunk(jobId, seq).fail();
     }
 
-    // 모든 묶음이 성공했을 때만 리포트를 만듦. 하나라도 실패하면 리포트 없이 실패로 끝남
-    // TODO 자동 검사, 실패한 묶음 재시도, 비용 기록은 다음 이슈에서 추가
-    public void finish(Long jobId) {
+    public void startVerifying(Long jobId) {
+        jobRepository.updateStatus(jobId, JobStatus.VERIFYING);
+    }
+
+    // 모든 묶음이 성공하고 전체 검사를 통과했을 때만 리포트를 저장
+    // 전체 검사에 걸리면 다시 만들 묶음을 돌려주고, 작업이 끝났으면(성공·실패) 비어 있음
+    // TODO 비용 기록과 비용 상한은 다음 이슈에서 추가
+    public Optional<LlmRequest> finish(Long jobId) {
         GenerationJob job = findJob(jobId);
         List<GenerationChunk> chunks = chunkRepository.findByIdJobIdOrderByIdSeq(jobId);
         if (!chunks.stream().allMatch(GenerationChunk::isSucceeded)) {
             job.fail(false, OffsetDateTime.now());
-            return;
+            return Optional.empty();
         }
         GenerationSource source = findSource(job);
+        ReportPlan plan = ReportPlan.valueOf(source.productCode());
+        Optional<ReportValidationFailure> failure = reportValidator.validate(
+                plan, chunks.stream().map(GenerationChunk::getContent).toList());
+        if (failure.isPresent()) {
+            return rewriteChunk(job, chunks, plan, source, failure.get());
+        }
         reportRepository.save(new Report(
                 job.getOrderId(), merge(source.productCode(), chunks), source.targetFingerprint()));
         job.succeed(OffsetDateTime.now());
+        return Optional.empty();
+    }
+
+    private Optional<LlmRequest> rewriteChunk(GenerationJob job, List<GenerationChunk> chunks, ReportPlan plan,
+                                              GenerationSource source, ReportValidationFailure failure) {
+        int seq = failure.seq();
+        if (!chunks.get(seq - 1).retry()) {
+            job.fail(false, OffsetDateTime.now());
+            return Optional.empty();
+        }
+        job.rewrite();
+        return Optional.of(new LlmRequest(
+                plan, seq, plan.chapterIds(seq), source.analysis(), failure.failure().toPrompt()));
     }
 
     public void fail(Long jobId) {

@@ -18,6 +18,8 @@ import org.hibernate.type.SqlTypes;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class GenerationChunk {
 
+    private static final int MAX_RETRY = 2; // 처음 1번을 뺀 횟수 (FN-GEN-04)
+
     @EmbeddedId
     private GenerationChunkId id;
 
@@ -51,6 +53,16 @@ public class GenerationChunk {
         this.content = content;
         this.inputTokens = inputTokens;
         this.outputTokens = outputTokens;
+    }
+
+    // 다시 만들 수 있으면 횟수를 늘리고 true
+    public boolean retry() {
+        if (retryCount >= MAX_RETRY) {
+            return false;
+        }
+        this.retryCount++;
+        this.status = ChunkStatus.RUNNING;
+        return true;
     }
 
     public void fail() {
