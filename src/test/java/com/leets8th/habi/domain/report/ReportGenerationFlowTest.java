@@ -304,6 +304,41 @@ class ReportGenerationFlowTest {
         assertThat(costSummaryService.dailyTotal(LocalDate.of(2099, 1, 10))).isEqualByComparingTo("0");
     }
 
+    @Test
+    void 리포트가_완성되면_입력값과_묶음의_글을_지우고_화면용_값만_남긴다() {
+        Long orderId = createOrder("M01");
+        jdbc.update("""
+                UPDATE order_input SET analysis = '{"display": {"animal": "곰"}, "pillars": "비공개"}' WHERE order_id = ?
+                """, orderId);
+        Long jobId = request(orderId);
+
+        reportGenerator.run(jobId);
+
+        assertThat(countInputs(orderId)).isZero();
+        assertThat(chunkRepository.findByIdJobIdOrderByIdSeq(jobId)).allSatisfy(chunk -> {
+            assertThat(chunk.getStatus()).isEqualTo(ChunkStatus.SUCCEEDED);
+            assertThat(chunk.getContent()).isNull();
+        });
+        assertThat(jdbc.queryForObject("SELECT content -> 'display' ->> 'animal' FROM report WHERE order_id = ?",
+                String.class, orderId)).isEqualTo("곰");
+        assertThat(reportRepository.findByOrderId(orderId).orElseThrow().getContent()).doesNotContain("비공개");
+    }
+
+    @Test
+    void 생성에_실패하면_다시_만들_수_있게_입력값을_남긴다() {
+        Long orderId = createOrder("M01");
+        Long jobId = request(orderId);
+
+        run(jobId, new StubLlmClient((seq, call) -> "{}"));
+
+        assertThat(findJob(jobId).getStatus()).isEqualTo(JobStatus.FAILED);
+        assertThat(countInputs(orderId)).isEqualTo(1);
+    }
+
+    private Integer countInputs(Long orderId) {
+        return jdbc.queryForObject("SELECT count(*) FROM order_input WHERE order_id = ?", Integer.class, orderId);
+    }
+
     private void insertCost(Long jobId, String costKrw, String createdAt) {
         jdbc.update("""
                 INSERT INTO cost_log (job_id, product_code, kind, model, prompt_version, cost_krw, created_at)
