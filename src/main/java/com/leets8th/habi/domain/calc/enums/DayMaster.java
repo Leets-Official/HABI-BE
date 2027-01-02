@@ -10,19 +10,21 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum DayMaster {
 
-    GAP(Element.WOOD, "DEER", "SANG_GWAN"),       // 갑목 사슴, 상관
-    EUL(Element.WOOD, "RABBIT", "SIK_SIN"),       // 을목 토끼, 식신
-    BYEONG(Element.FIRE, "LION", "GEOP_JAE"),     // 병화 사자, 겁재
-    JEONG(Element.FIRE, "FOX", "BI_GYEON"),       // 정화 여우, 비견
-    MU(Element.EARTH, "BEAR", "JEONG_IN"),        // 무토 곰, 정인
-    GI(Element.EARTH, "CAPYBARA", "PYEON_IN"),    // 기토 카피바라, 편인
-    GYEONG(Element.METAL, "WOLF", "JEONG_GWAN"),  // 경금 늑대, 정관
-    SIN(Element.METAL, "CAT", "PYEON_GWAN"),      // 신금 고양이, 편관
-    IM(Element.WATER, "DOLPHIN", "JEONG_JAE"),    // 임수 돌고래, 정재
-    GYE(Element.WATER, "OTTER", "PYEON_JAE");     // 계수 수달, 편재
+    GAP("갑", Element.WOOD, "DEER", "사슴", "SANG_GWAN"), // 상관
+    EUL("을", Element.WOOD, "RABBIT", "토끼", "SIK_SIN"), // 식신
+    BYEONG("병", Element.FIRE, "LION", "사자", "GEOP_JAE"), // 겁재
+    JEONG("정", Element.FIRE, "FOX", "여우", "BI_GYEON"), // 비견
+    MU("무", Element.EARTH, "BEAR", "곰", "JEONG_IN"), // 정인
+    GI("기", Element.EARTH, "CAPYBARA", "카피바라", "PYEON_IN"), // 편인
+    GYEONG("경", Element.METAL, "WOLF", "늑대", "JEONG_GWAN"), // 정관
+    SIN("신", Element.METAL, "CAT", "고양이", "PYEON_GWAN"), // 편관
+    IM("임", Element.WATER, "DOLPHIN", "돌고래", "JEONG_JAE"), // 정재
+    GYE("계", Element.WATER, "OTTER", "수달", "PYEON_JAE"); // 편재
 
+    private final String koreanName;
     private final Element element;
     private final String animal;
+    private final String animalName; // 별명 뒤에 붙는 한글 이름
     private final String themeKey; // 테마 문장은 원고에서 찾음
 
     public static DayMaster from(SajuPillar dayPillar) {

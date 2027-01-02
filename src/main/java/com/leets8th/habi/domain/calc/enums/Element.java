@@ -8,11 +8,13 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum Element {
 
-    WOOD("8~9월"),   // 목
-    FIRE("10~11월"), // 화
-    EARTH("2~3월"),  // 토
-    METAL("4~5월"),  // 금
-    WATER("6~7월");  // 수
+    WOOD("목", "8~9월"),
+    FIRE("화", "10~11월"),
+    EARTH("토", "2~3월"),
+    METAL("금", "4~5월"),
+    WATER("수", "6~7월");
+
+    private final String koreanName;
 
     // 2027년 주목 시기
     private final String focusPeriod;

@@ -12,21 +12,21 @@ import org.junit.jupiter.params.provider.CsvSource;
 // 기대값은 F01 API 명세의 표를 그대로 옮긴 것
 class DayMasterTest {
 
-    @ParameterizedTest(name = "{0}{1} → {3}, {4}")
+    @ParameterizedTest(name = "{0}{1} → {3}({4}), {5}")
     @CsvSource({
-            "갑, 목, WOOD, DEER, SANG_GWAN",
-            "을, 목, WOOD, RABBIT, SIK_SIN",
-            "병, 화, FIRE, LION, GEOP_JAE",
-            "정, 화, FIRE, FOX, BI_GYEON",
-            "무, 토, EARTH, BEAR, JEONG_IN",
-            "기, 토, EARTH, CAPYBARA, PYEON_IN",
-            "경, 금, METAL, WOLF, JEONG_GWAN",
-            "신, 금, METAL, CAT, PYEON_GWAN",
-            "임, 수, WATER, DOLPHIN, JEONG_JAE",
-            "계, 수, WATER, OTTER, PYEON_JAE"
+            "갑, 목, WOOD, DEER, 사슴, SANG_GWAN",
+            "을, 목, WOOD, RABBIT, 토끼, SIK_SIN",
+            "병, 화, FIRE, LION, 사자, GEOP_JAE",
+            "정, 화, FIRE, FOX, 여우, BI_GYEON",
+            "무, 토, EARTH, BEAR, 곰, JEONG_IN",
+            "기, 토, EARTH, CAPYBARA, 카피바라, PYEON_IN",
+            "경, 금, METAL, WOLF, 늑대, JEONG_GWAN",
+            "신, 금, METAL, CAT, 고양이, PYEON_GWAN",
+            "임, 수, WATER, DOLPHIN, 돌고래, JEONG_JAE",
+            "계, 수, WATER, OTTER, 수달, PYEON_JAE"
     })
     void 일간마다_오행과_캐릭터와_테마가_명세와_같다(String stem, String elementName, Element element,
-                                        String animal, String themeKey) {
+                                        String animal, String animalName, String themeKey) {
         int checked = 0;
         // 60갑자 중 이 일간으로 시작하는 일주 6개를 모두 확인
         for (int i = 0; i < 60; i++) {
@@ -36,8 +36,11 @@ class DayMasterTest {
             }
             DayMaster dayMaster = DayMaster.from(dayPillar);
 
+            assertThat(dayMaster.getKoreanName()).isEqualTo(stem);
             assertThat(dayMaster.getElement()).isEqualTo(element);
+            assertThat(dayMaster.getElement().getKoreanName()).isEqualTo(elementName);
             assertThat(dayMaster.getAnimal()).isEqualTo(animal);
+            assertThat(dayMaster.getAnimalName()).isEqualTo(animalName);
             assertThat(dayMaster.getThemeKey()).isEqualTo(themeKey);
             checked++;
         }
